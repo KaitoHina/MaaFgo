@@ -134,6 +134,18 @@ Android 对 `Android/data` 的访问限制因系统而异；这些是手机数�
 
 ## 开发构建
 
+### BlueStacks Air 的 ARM64 SVE2 相容修補
+
+BlueStacks Air 可能在 `HWCAP2` 回報 SVE2，但執行該指令時觸發 `SIGILL`。
+MaaFramework 所帶的 `libopencv_world4.so` 與 Python Agent 的 `cv2.so` 都含有
+KleidiCV 分派點，因此 ARM64 打包流程會把兩份庫各 15 個已知分派點固定選用
+NEON，並在 APK 生成後再次檢查兩份庫。修改只作用於 ARM64 程式庫的分派指令；
+`x86_64` 包不受影響。若升級 OpenCV／KleidiCV 後分派形態或數量改變，構建會
+報錯，須重新檢查程式庫，不能跳過驗證直接發包。
+
+可用 `python tools/android_kleidicv_compat.py --verify <so>` 檢查已修補的庫。
+原有 APK 的簽章不能沿用於修改後的 APK；由正常構建流程重新產生及簽署安裝包。
+
 本工程参考 [MaaEnd Android 接入](https://github.com/MaaEnd/MaaEnd/tree/v2/Android)，使用 [dingi8528/MaaFwApp](https://github.com/dingi8528/MaaFwApp/tree/codex/maafgo) 的 `codex/maafgo` 分支维护安卓外壳，原始上游为 [Aliothmoon/MaaFwApp](https://github.com/Aliothmoon/MaaFwApp)。主工程通过子模块固定具体提交，普通构建不会自动跟随分支更新。安卓已合入主干，Windows / MXU 继续使用原来的打包流程。
 
 需要完整 JDK 17+（含 `javac`、`jlink`，本机实测 JDK 21）、Python 3.12+、Android SDK。设置 `JAVA_HOME`、`ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）；NDK 默认从 SDK 下寻找，也可设置 `ANDROID_NDK_ROOT`。以下命令在项目根目录执行：

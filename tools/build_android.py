@@ -15,6 +15,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from android_build_common import PYTHON_OCR_FILES, android_build_lock
+from android_kleidicv_compat import patch_file, verify_neon
 
 SHELL = ROOT / "Android/MaaFwApp"
 VERSIONS = json.loads((ROOT / "Android/versions.json").read_text(encoding="utf-8"))
@@ -104,16 +105,22 @@ def validate_apk(apk: Path, abi="arm64-v8a"):
         names = set(zf.namelist())
         required = [f"lib/{abi}/" + name for name in (
             "libMaaFramework.so", "libMaaAgentServer.so", "libncnn.so", "libonnxruntime.so", "libc++_shared.so")]
+        if abi == "arm64-v8a":
+            required.append(f"lib/{abi}/libopencv_world4.so")
         required += ["assets/agent/bundle.zip", "assets/agent/agent-runtime.json", "assets/pi.zip"]
         missing = [name for name in required if name not in names]
         if missing:
             raise RuntimeError(f"APK 缺少必要文件: {missing}")
+        if abi == "arm64-v8a":
+            verify_neon(zf.read(f"lib/{abi}/libopencv_world4.so"))
         validate_agent_assets(zf, abi)
         with zipfile.ZipFile(io.BytesIO(zf.read("assets/agent/bundle.zip"))) as bundle:
             for name in (f"{abi}/bin/python3", f"{abi}/site-packages/cv2.so", f"{abi}/agent-core.json"):
                 if name not in bundle.namelist():
                     raise RuntimeError(f"APK Python bundle 缺少 {name}")
             validate_core(json.loads(bundle.read(f"{abi}/agent-core.json")), abi)
+            if abi == "arm64-v8a":
+                verify_neon(bundle.read(f"{abi}/site-packages/cv2.so"))
 
 
 def main():
@@ -152,6 +159,13 @@ def build_apk_locked(args, sdk: Path, ndk: Path):
             raise RuntimeError(f"Python 运行时缺少 {name}，请去掉 --skip-runtime 重新构建")
     validate_core(json.loads((bundle / "agent-core.json").read_bytes()), args.abi)
     run([sys.executable, SHELL / "scripts/setup_maa_framework.py", "--abi", args.abi, "--tag", VERSIONS["maafw"]])
+    if args.abi == "arm64-v8a":
+        libraries = (
+            SHELL / f"app/src/main/jniLibs/{args.abi}/libopencv_world4.so",
+            bundle / "site-packages/cv2.so",
+        )
+        for library in libraries:
+            print(f"KleidiCV NEON: {library} ({patch_file(library)} gates changed)")
     prepare_locked(ROOT, ROOT / "Android/assets", abi=args.abi)
     # 保留开发者已有的机器配置，只补充本次构建所需键。
     props = SHELL / "local.properties"
